@@ -436,6 +436,9 @@ public class JdbcDatasourceTest extends AbstractMagmaTest {
     assertThat(vt.hasVariable("MY_VAR3")).isTrue();
     Variable myVar3 = vt.getVariable("MY_VAR3");
     assertThat(myVar3.isRepeatable()).isFalse();
+    // loaded on demand from the metadata tables
+    assertThat(myVar3.getAttributeStringValue("label")).isEqualTo("My var 3");
+    assertThat(hasCategory(myVar3, "Coucou")).isTrue();
 
     Value val1 = vt.getValue(myVar1, vs);
     assertThat(val1.isSequence()).isTrue();
@@ -639,7 +642,8 @@ public class JdbcDatasourceTest extends AbstractMagmaTest {
       try (VariableWriter variableWriter = tableWriter.writeVariables()) {
         variableWriter.writeVariable(Variable.Builder.newVariable("MY_VAR1", IntegerType.get(), "Participant").repeatable().build());
         variableWriter.writeVariable(Variable.Builder.newVariable("MY_VAR2", DecimalType.get(), "Participant").repeatable().build());
-        variableWriter.writeVariable(Variable.Builder.newVariable("MY_VAR3", TextType.get(), "Participant").build());
+        variableWriter.writeVariable(Variable.Builder.newVariable("MY_VAR3", TextType.get(), "Participant")
+            .addAttribute("label", "My var 3").addCategory("Coucou", "").build());
       }
 
       // Write a value set.

@@ -21,7 +21,6 @@ import com.mongodb.client.model.Projections;
 import org.bson.Document;
 import org.obiba.magma.*;
 import org.obiba.magma.datasource.mongodb.converter.ValueConverter;
-import org.obiba.magma.datasource.mongodb.converter.VariableConverter;
 import org.obiba.magma.type.BinaryType;
 
 import jakarta.validation.constraints.NotNull;
@@ -37,8 +36,6 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
 
   private final String name;
 
-  private MongoDBVariable variable;
-
   public MongoDBVariableValueSource(MongoDBValueTable table, String name) {
     this.table = table;
     this.name = name;
@@ -52,11 +49,8 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
 
   @NotNull
   @Override
-  public synchronized MongoDBVariable getVariable() {
-    if (variable == null) {
-      variable = VariableConverter.unmarshall(table.findVariable(name));
-    }
-    return variable;
+  public MongoDBVariable getVariable() {
+    return table.getCachedVariable(name);
   }
 
   @NotNull
@@ -90,12 +84,9 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
     return this;
   }
 
-  void invalidate() {
-    // reset the cached variable object
-    variable = null;
-  }
-
   private class ValueIterator implements Iterator<Value> {
+
+    private final MongoDBVariable variable;
 
     private final String field;
 
@@ -116,6 +107,7 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
     private MongoCursor<Document> cursor;
 
     private ValueIterator(MongoDBVariable variable, Iterable<VariableEntity> entities) {
+      this.variable = variable;
       field = variable.getId();
       type = variable.getValueType();
       repeatable = variable.isRepeatable();
@@ -146,7 +138,7 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
         while (cursor.hasNext() && !found) {
           Document obj = cursor.next();
           String id = obj.get("_id").toString();
-          Value value = variable.getValueType().equals(BinaryType.get())
+          Value value = BinaryType.get().equals(type)
               ? getBinaryValue(obj)
               : ValueConverter.unmarshall(type, repeatable, field, obj);
           valueMap.put(id, value);

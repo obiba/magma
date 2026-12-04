@@ -23,6 +23,7 @@ import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.obiba.magma.*;
 import org.obiba.magma.datasource.mongodb.converter.ValueConverter;
+import org.obiba.magma.datasource.mongodb.converter.VariableConverter;
 import org.obiba.magma.support.AbstractValueTable;
 import org.obiba.magma.support.NullTimestamps;
 import org.obiba.magma.type.DateTimeType;
@@ -112,6 +113,26 @@ public class MongoDBValueTable extends AbstractValueTable {
   }
 
   @Override
+  protected MongoDBVariable loadVariable(String variableName) {
+    return VariableConverter.unmarshall(findVariable(variableName));
+  }
+
+  @Override
+  protected MongoDBVariable getCachedVariable(String variableName) {
+    return (MongoDBVariable) super.getCachedVariable(variableName);
+  }
+
+  @Override
+  protected void invalidateCachedVariable(String variableName) {
+    super.invalidateCachedVariable(variableName);
+  }
+
+  @Override
+  protected void cacheVariable(Variable variable) {
+    super.cacheVariable(variable);
+  }
+
+  @Override
   public void initialise() {
     addVariableValueSources(new MongoDBVariableValueSourceFactory(this));
     super.initialise();
@@ -180,6 +201,7 @@ public class MongoDBValueTable extends AbstractValueTable {
     getValueTableCollection().deleteOne(Filters.eq("_id", asDocument().get("_id")));
     getMongoDBDatasource().setLastUpdate(new Date());
     document = null;
+    clearSources();
   }
 
   Document findVariable(String variableName) {

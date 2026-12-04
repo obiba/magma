@@ -16,6 +16,7 @@ import com.google.common.collect.Maps;
 import liquibase.structure.core.Column;
 import org.obiba.magma.*;
 
+import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
 import java.sql.*;
 import java.util.Iterator;
@@ -31,6 +32,12 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
 
   private final JdbcValueTable valueTable;
 
+  private final String name;
+
+  /**
+   * Held for variables built from the SQL columns or just written, otherwise loaded on demand from the metadata tables.
+   */
+  @Nullable
   private final Variable variable;
 
   private final String columnName;
@@ -48,12 +55,21 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
         .index(idx) //
         .repeatable(isMultilines()) //
         .occurrenceGroup(isMultilines() ? valueTable.getSqlName() : null).build();
+    name = variable.getName();
   }
 
   JdbcVariableValueSource(JdbcValueTable valueTable, Variable variable) {
     this.valueTable = valueTable;
     this.variable = variable;
-    columnName = valueTable.getVariableSqlName(variable.getName());
+    name = variable.getName();
+    columnName = valueTable.getVariableSqlName(name);
+  }
+
+  JdbcVariableValueSource(JdbcValueTable valueTable, String name) {
+    this.valueTable = valueTable;
+    this.variable = null;
+    this.name = name;
+    columnName = valueTable.getVariableSqlName(name);
   }
 
   //
@@ -62,21 +78,27 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
 
   @NotNull
   @Override
+  public String getName() {
+    return name;
+  }
+
+  @NotNull
+  @Override
   public Variable getVariable() {
-    return variable;
+    return variable == null ? valueTable.getCachedVariable(name) : variable;
   }
 
   @NotNull
   @Override
   public Value getValue(ValueSet valueSet) {
     JdbcValueSet jdbcValueSet = (JdbcValueSet) valueSet;
-    return jdbcValueSet.getValue(variable);
+    return jdbcValueSet.getValue(getVariable());
   }
 
   @NotNull
   @Override
   public ValueType getValueType() {
-    return variable.getValueType();
+    return getVariable().getValueType();
   }
 
   @Override
@@ -106,6 +128,8 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
   }
 
   private class ValueIterator implements Iterator<Value>, Disposable {
+
+    private final Variable variable = getVariable();
 
     private final String query;
 
@@ -169,7 +193,7 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
         }
 
         if (valueMap.containsKey(nextId)) return getValueFromMap(entity);
-        return getVariable().isRepeatable() ? getValueType().nullSequence() : getValueType().nullValue();
+        return variable.isRepeatable() ? variable.getValueType().nullSequence() : variable.getValueType().nullValue();
       } catch (SQLException e) {
         closeQuietly();
         throw new RuntimeException(e);
@@ -204,12 +228,12 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
     private Value getValueFromResult() throws SQLException {
       Object resObj = SqlTypes.materialize(cursor.getObject(columnName));
       if (resObj == null) {
-        return variable.isRepeatable() ? getValueType().nullSequence() : getValueType().nullValue();
+        return variable.isRepeatable() ? variable.getValueType().nullSequence() : variable.getValueType().nullValue();
       }
       if (variable.isRepeatable()) {
-        return getValueType().sequenceOf(resObj.toString());
+        return variable.getValueType().sequenceOf(resObj.toString());
       }
-      return getValueType().valueOf(resObj);
+      return variable.getValueType().valueOf(resObj);
     }
 
     private void closeCursorIfNecessary() {
