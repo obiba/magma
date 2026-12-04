@@ -157,9 +157,11 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
 
   @Override
   public Set<Variable> getVariables() {
+    Map<String, Variable> loaded = loadVariables();
     List<Variable> variables = Lists.newArrayList();
     for (VariableValueSource source : getSources()) {
-      Variable variable = source.getVariable();
+      Variable variable = loaded == null ? null : loaded.get(source.getName());
+      if (variable == null) variable = source.getVariable();
       if (variable != null) variables.add(variable);
     }
     return ImmutableSet.copyOf(variables);
@@ -218,6 +220,16 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
    */
   protected Variable loadVariable(String variableName) {
     throw new UnsupportedOperationException("Variables of table '" + getName() + "' are not loaded on demand");
+  }
+
+  /**
+   * Load all the variables of the table's storage at once, by name, without filling the variable cache. Used by
+   * {@link #getVariables()} in place of loading each variable on demand; sources whose variable is not in the map
+   * provide it themselves. Returns null when not supported.
+   */
+  @Nullable
+  protected Map<String, Variable> loadVariables() {
+    return null;
   }
 
   protected Variable getCachedVariable(String variableName) {

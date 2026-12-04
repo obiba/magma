@@ -72,6 +72,10 @@ class JdbcVariableValueSource extends AbstractVariableValueSource implements Var
     columnName = valueTable.getVariableSqlName(name);
   }
 
+  boolean isLoadedOnDemand() {
+    return variable == null;
+  }
+
   //
   // VariableValueSource Methods
   //

@@ -27,6 +27,8 @@ import org.obiba.magma.datasource.jdbc.support.TableUtils;
 import org.obiba.magma.support.AbstractValueTable;
 import org.obiba.magma.support.Initialisables;
 import org.obiba.magma.type.DateTimeType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallbackWithoutResult;
@@ -376,6 +378,53 @@ class JdbcValueTable extends AbstractValueTable {
   }
 
   @Override
+  protected Map<String, Variable> loadVariables() {
+    if (!getDatasource().getSettings().isUseMetadataTables()) return null;
+    boolean multiple = getDatasource().getSettings().isMultipleDatasources();
+    String where = multiple
+        ? String.format(" WHERE %s = ? AND %s = ?", ESC_DATASOURCE_COLUMN, ESC_VALUE_TABLE_COLUMN)
+        : String.format(" WHERE %s = ?", ESC_VALUE_TABLE_COLUMN);
+    Object[] params = multiple ? new Object[]{getDatasource().getName(), getName()} : new Object[]{getName()};
+    JdbcTemplate jdbcTemplate = getDatasource().getJdbcTemplate();
+    AttributeRowMapper attributeRowMapper = new AttributeRowMapper();
+
+    Map<String, Variable.Builder> builders = Maps.newHashMap();
+    jdbcTemplate.query("SELECT * FROM " + ESC_VARIABLES_TABLE + where, params, (RowCallbackHandler) rs ->
+        builders.put(rs.getString(NAME_COLUMN), newVariableBuilder(rs)));
+
+    jdbcTemplate.query("SELECT * FROM " + ESC_VARIABLE_ATTRIBUTES_TABLE + where, params, (RowCallbackHandler) rs -> {
+      Variable.Builder builder = builders.get(rs.getString(VARIABLE_COLUMN));
+      if (builder != null) builder.addAttribute(attributeRowMapper.mapRow(rs, 0));
+    });
+
+    // category builders by variable, then by category, in the order they are read
+    Map<String, Map<String, Category.Builder>> categories = Maps.newHashMap();
+    jdbcTemplate.query("SELECT * FROM " + ESC_CATEGORIES_TABLE + where, params, (RowCallbackHandler) rs ->
+        categories.computeIfAbsent(rs.getString(VARIABLE_COLUMN), k -> new LinkedHashMap<>())
+            .put(rs.getString(NAME_COLUMN), Category.Builder.newCategory(rs.getString(NAME_COLUMN))
+                .missing(rs.getBoolean(MISSING_COLUMN))));
+
+    jdbcTemplate.query("SELECT * FROM " + ESC_CATEGORY_ATTRIBUTES_TABLE + where, params, (RowCallbackHandler) rs -> {
+      Category.Builder builder = categories.getOrDefault(rs.getString(VARIABLE_COLUMN), Collections.emptyMap())
+          .get(rs.getString(CATEGORY_COLUMN));
+      if (builder != null) builder.addAttribute(attributeRowMapper.mapRow(rs, 0));
+    });
+
+    Map<String, Variable> variables = Maps.newHashMap();
+    builders.forEach((name, builder) -> {
+      categories.getOrDefault(name, Collections.emptyMap()).values().forEach(cat -> builder.addCategory(cat.build()));
+      variables.put(name, builder.build());
+    });
+    // variables being written are held by their source until the writer closes, the database may not have them yet
+    for (VariableValueSource source : getSources()) {
+      if (source instanceof JdbcVariableValueSource && !((JdbcVariableValueSource) source).isLoadedOnDemand()) {
+        variables.put(source.getName(), source.getVariable());
+      }
+    }
+    return variables;
+  }
+
+  @Override
   protected Variable getCachedVariable(String variableName) {
     return super.getCachedVariable(variableName);
   }
@@ -410,6 +459,18 @@ class JdbcValueTable extends AbstractValueTable {
         && !exclusion.matcher(name).find() && inclusion.matcher(name).find();
   }
 
+  private Variable.Builder newVariableBuilder(ResultSet rs) throws SQLException {
+    ValueType valueType = ValueType.Factory.forName(rs.getString("value_type"));
+    Variable.Builder builder = Variable.Builder.newVariable(rs.getString("name"), valueType, getEntityType())
+        .referencedEntityType(rs.getString("ref_entity_type")).mimeType(rs.getString("mime_type"))
+        .unit(rs.getString("units")).index(rs.getInt("index"));
+    if (rs.getBoolean("is_repeatable")) {
+      builder.repeatable();
+      builder.occurrenceGroup(rs.getString("occurrence_group"));
+    }
+    return builder;
+  }
+
   private class VariableRowMapper implements RowMapper<Variable> {
 
     @Override
@@ -419,21 +480,7 @@ class JdbcValueTable extends AbstractValueTable {
 
     private Variable buildVariableFromResultSet(ResultSet rs) throws SQLException {
       String variableName = rs.getString("name");
-      ValueType valueType = ValueType.Factory.forName(rs.getString("value_type"));
-      String refEntityType = rs.getString("ref_entity_type");
-      String mimeType = rs.getString("mime_type");
-      String units = rs.getString("units");
-      boolean isRepeatable = rs.getBoolean("is_repeatable");
-      String occurrenceGroup = rs.getString("occurrence_group");
-      int index = rs.getInt("index");
-      Variable.Builder builder = Variable.Builder.newVariable(variableName, valueType, getEntityType())
-          .referencedEntityType(refEntityType).mimeType(mimeType).unit(units).index(index);
-
-      if (isRepeatable) {
-        builder.repeatable();
-        builder.occurrenceGroup(occurrenceGroup);
-      }
-
+      Variable.Builder builder = newVariableBuilder(rs);
       addVariableAttributes(variableName, builder);
       addVariableCategories(variableName, builder);
 
