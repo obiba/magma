@@ -314,13 +314,13 @@ class MongoDBValueTableWriter implements ValueTableWriter {
         if (existingDbObject != null) {
           UpdateResult result = table.getVariablesCollection().replaceOne(Filters.eq("_id", varObject.get("_id")), varObject);
           log.debug("Variable update result: {}", result);
-          // after the write, so a concurrent read cannot cache the old version
-          table.invalidateCachedVariable(variable.getName());
         }
         else {
           InsertOneResult result = table.getVariablesCollection().insertOne(varObject);
           log.debug("Variable insert result: {}", result);
         }
+        // after the write, so a concurrent read cannot cache the old version (or the old _id of a removed one)
+        table.cacheVariable(new MongoDBVariable(variable, varObject.get("_id").toString()));
       }
     }
 
@@ -332,6 +332,8 @@ class MongoDBValueTableWriter implements ValueTableWriter {
       // remove from the variable collection
       table.removeVariableValueSource(variable.getName());
       table.getVariablesCollection().deleteOne(Filters.eq("_id", varObj.get("_id")));
+      // again after the delete, a read in between may have cached it back
+      table.invalidateCachedVariable(variable.getName());
 
       // remove associated values from the value set collection
       removeVariableValues((MongoDBVariable) variable);

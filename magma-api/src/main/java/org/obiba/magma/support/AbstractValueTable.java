@@ -233,6 +233,14 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
     variableCache.invalidate(variableName);
   }
 
+  /**
+   * Cache the variable as just written. Unlike {@link #invalidateCachedVariable(String)}, a put discards a load
+   * that is in flight, so a read that started before the write cannot cache the old version.
+   */
+  protected void cacheVariable(Variable variable) {
+    variableCache.put(variable.getName(), variable);
+  }
+
   protected void removeVariableValueSources(Iterable<VariableValueSource> sourcesToRemove) {
     for (VariableValueSource variableValueSource : sourcesToRemove) {
       removeVariableValueSource(variableValueSource.getVariable().getName());

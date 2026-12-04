@@ -128,6 +128,11 @@ public class MongoDBValueTable extends AbstractValueTable {
   }
 
   @Override
+  protected void cacheVariable(Variable variable) {
+    super.cacheVariable(variable);
+  }
+
+  @Override
   public void initialise() {
     addVariableValueSources(new MongoDBVariableValueSourceFactory(this));
     super.initialise();
@@ -196,6 +201,7 @@ public class MongoDBValueTable extends AbstractValueTable {
     getValueTableCollection().deleteOne(Filters.eq("_id", asDocument().get("_id")));
     getMongoDBDatasource().setLastUpdate(new Date());
     document = null;
+    clearSources();
   }
 
   Document findVariable(String variableName) {
