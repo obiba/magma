@@ -50,7 +50,7 @@ public class MongoDBVariableValueSource implements VariableValueSource, VectorSo
   @NotNull
   @Override
   public MongoDBVariable getVariable() {
-    return table.loadVariable(name);
+    return table.getCachedVariable(name);
   }
 
   @NotNull

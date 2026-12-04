@@ -315,7 +315,7 @@ class MongoDBValueTableWriter implements ValueTableWriter {
           UpdateResult result = table.getVariablesCollection().replaceOne(Filters.eq("_id", varObject.get("_id")), varObject);
           log.debug("Variable update result: {}", result);
           // after the write, so a concurrent read cannot cache the old version
-          table.invalidateVariable(variable.getName());
+          table.invalidateCachedVariable(variable.getName());
         }
         else {
           InsertOneResult result = table.getVariablesCollection().insertOne(varObject);

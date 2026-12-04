@@ -10,11 +10,7 @@
 
 package org.obiba.magma.datasource.mongodb;
 
-import com.google.common.cache.CacheBuilder;
-import com.google.common.cache.CacheLoader;
-import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableList;
-import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.common.collect.Maps;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoCursor;
@@ -38,7 +34,6 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 public class MongoDBValueTable extends AbstractValueTable {
 
@@ -47,12 +42,6 @@ public class MongoDBValueTable extends AbstractValueTable {
   private static final String VALUE_SET_SUFFIX = "_value_set";
 
   private Document document;
-
-  // ponytail: per-table bound, not global; share one cache across datasources if many large tables are read at once
-  private final LoadingCache<String, MongoDBVariable> variableCache = CacheBuilder.newBuilder()
-      .maximumSize(10_000)
-      .expireAfterAccess(10, TimeUnit.MINUTES)
-      .build(CacheLoader.from(name -> VariableConverter.unmarshall(findVariable(name))));
 
   public MongoDBValueTable(@NotNull Datasource datasource, @NotNull String name) {
     this(datasource, name, null);
@@ -121,20 +110,21 @@ public class MongoDBValueTable extends AbstractValueTable {
   @Override
   protected void removeVariableValueSource(String variableName) {
     super.removeVariableValueSource(variableName);
-    invalidateVariable(variableName);
   }
 
-  MongoDBVariable loadVariable(String variableName) {
-    try {
-      return variableCache.getUnchecked(variableName);
-    } catch (UncheckedExecutionException e) {
-      if (e.getCause() instanceof RuntimeException) throw (RuntimeException) e.getCause();
-      throw e;
-    }
+  @Override
+  protected MongoDBVariable loadVariable(String variableName) {
+    return VariableConverter.unmarshall(findVariable(variableName));
   }
 
-  void invalidateVariable(String variableName) {
-    variableCache.invalidate(variableName);
+  @Override
+  protected MongoDBVariable getCachedVariable(String variableName) {
+    return (MongoDBVariable) super.getCachedVariable(variableName);
+  }
+
+  @Override
+  protected void invalidateCachedVariable(String variableName) {
+    super.invalidateCachedVariable(variableName);
   }
 
   @Override

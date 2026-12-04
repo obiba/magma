@@ -10,10 +10,14 @@
 
 package org.obiba.magma.support;
 
+import com.google.common.cache.CacheBuilder;
+import com.google.common.cache.CacheLoader;
+import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
+import com.google.common.util.concurrent.UncheckedExecutionException;
 import org.obiba.magma.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +25,7 @@ import org.slf4j.LoggerFactory;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 public abstract class AbstractValueTable implements ValueTable, Initialisable {
 
@@ -37,6 +42,15 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
   protected String name;
 
   private final Map<String, VariableValueSource> sources = new LinkedHashMap<>();
+
+  /**
+   * Variables loaded on demand with {@link #loadVariable(String)}, so that the heap does not grow with the
+   * dictionary size. ponytail: per-table bound, not global; share one cache if many large tables are read at once.
+   */
+  private final LoadingCache<String, Variable> variableCache = CacheBuilder.newBuilder()
+      .maximumSize(10_000)
+      .expireAfterAccess(10, TimeUnit.MINUTES)
+      .build(CacheLoader.from(this::loadVariable));
 
   private VariableEntityProvider variableEntityProvider;
 
@@ -195,6 +209,28 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
 
   protected void removeVariableValueSource(String variableName) {
     sources.remove(variableName);
+    invalidateCachedVariable(variableName);
+  }
+
+  /**
+   * Load a variable from the table's storage, for tables whose variable value sources use
+   * {@link #getCachedVariable(String)} instead of holding their variable.
+   */
+  protected Variable loadVariable(String variableName) {
+    throw new UnsupportedOperationException("Variables of table '" + getName() + "' are not loaded on demand");
+  }
+
+  protected Variable getCachedVariable(String variableName) {
+    try {
+      return variableCache.getUnchecked(variableName);
+    } catch (UncheckedExecutionException e) {
+      if (e.getCause() instanceof RuntimeException) throw (RuntimeException) e.getCause();
+      throw e;
+    }
+  }
+
+  protected void invalidateCachedVariable(String variableName) {
+    variableCache.invalidate(variableName);
   }
 
   protected void removeVariableValueSources(Iterable<VariableValueSource> sourcesToRemove) {
@@ -221,6 +257,7 @@ public abstract class AbstractValueTable implements ValueTable, Initialisable {
 
   protected void clearSources() {
     sources.clear();
+    variableCache.invalidateAll();
   }
 
   @Override

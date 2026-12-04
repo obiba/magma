@@ -347,16 +347,37 @@ class JdbcValueTable extends AbstractValueTable {
 
     String sql = getDatasource().getSettings().isMultipleDatasources()
         ? String
-        .format("SELECT * FROM %s WHERE %s = ? AND %s = ?", ESC_VARIABLES_TABLE, ESC_DATASOURCE_COLUMN, ESC_VALUE_TABLE_COLUMN)
-        : String.format("SELECT * FROM %s WHERE %s = ?", ESC_VARIABLES_TABLE, ESC_VALUE_TABLE_COLUMN);
+        .format("SELECT %s FROM %s WHERE %s = ? AND %s = ?", ESC_NAME_COLUMN, ESC_VARIABLES_TABLE, ESC_DATASOURCE_COLUMN, ESC_VALUE_TABLE_COLUMN)
+        : String.format("SELECT %s FROM %s WHERE %s = ?", ESC_NAME_COLUMN, ESC_VARIABLES_TABLE, ESC_VALUE_TABLE_COLUMN);
     Object[] params = getDatasource().getSettings().isMultipleDatasources() ? new Object[]{
         getDatasource().getName(), getName()} : new Object[]{getName()};
 
-    List<Variable> results = getDatasource().getJdbcTemplate().query(sql, params, new VariableRowMapper());
+    // variables are loaded on demand, see loadVariable()
+    List<String> names = getDatasource().getJdbcTemplate().query(sql, params, (rs, rowNum) -> rs.getString(NAME_COLUMN));
 
-    for (Variable variable : results) {
-      addVariableValueSource(new JdbcVariableValueSource(this, variable));
+    for (String name : names) {
+      addVariableValueSource(new JdbcVariableValueSource(this, name));
     }
+  }
+
+  @Override
+  protected Variable loadVariable(String variableName) {
+    String sql = getDatasource().getSettings().isMultipleDatasources()
+        ? String.format("SELECT * FROM %s WHERE %s = ? AND %s = ? AND %s = ?", ESC_VARIABLES_TABLE, ESC_DATASOURCE_COLUMN,
+        ESC_VALUE_TABLE_COLUMN, ESC_NAME_COLUMN)
+        : String.format("SELECT * FROM %s WHERE %s = ? AND %s = ?", ESC_VARIABLES_TABLE, ESC_VALUE_TABLE_COLUMN, ESC_NAME_COLUMN);
+    Object[] params = getDatasource().getSettings().isMultipleDatasources()
+        ? new Object[]{getDatasource().getName(), getName(), variableName}
+        : new Object[]{getName(), variableName};
+
+    List<Variable> results = getDatasource().getJdbcTemplate().query(sql, params, new VariableRowMapper());
+    if (results.isEmpty()) throw new NoSuchVariableException(getName(), variableName);
+    return results.get(0);
+  }
+
+  @Override
+  protected Variable getCachedVariable(String variableName) {
+    return super.getCachedVariable(variableName);
   }
 
   private void initialiseVariableValueSourcesFromColumns() {
