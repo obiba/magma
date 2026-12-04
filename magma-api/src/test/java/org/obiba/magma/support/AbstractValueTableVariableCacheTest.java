@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.Test;
 import org.obiba.magma.Datasource;
+import org.obiba.magma.MagmaTest;
 import org.obiba.magma.NoSuchValueSetException;
 import org.obiba.magma.Timestamps;
 import org.obiba.magma.ValueSet;
@@ -28,7 +29,7 @@ import org.obiba.magma.type.TextType;
 import static org.easymock.EasyMock.createMock;
 import static org.fest.assertions.api.Assertions.assertThat;
 
-public class AbstractValueTableVariableCacheTest {
+public class AbstractValueTableVariableCacheTest extends MagmaTest {
 
   /**
    * A write that lands while a read is loading the old variable must win: the old one must not be cached.
