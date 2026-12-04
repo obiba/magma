@@ -12,6 +12,7 @@ package org.obiba.magma.datasource.mongodb;
 
 import com.google.common.collect.ImmutableSet;
 import com.mongodb.client.MongoCursor;
+import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.Sorts;
 import org.bson.Document;
 import org.obiba.magma.VariableValueSource;
@@ -32,6 +33,7 @@ public class MongoDBVariableValueSourceFactory implements VariableValueSourceFac
     ImmutableSet.Builder<VariableValueSource> builder = ImmutableSet.builder();
     try(MongoCursor<Document> variableCursor = table.getVariablesCollection()
         .find()
+        .projection(Projections.include("name"))
         .sort(Sorts.ascending("_id")).cursor()) {
       while(variableCursor.hasNext()) {
         builder.add(new MongoDBVariableValueSource(table, variableCursor.next().get("name").toString()));

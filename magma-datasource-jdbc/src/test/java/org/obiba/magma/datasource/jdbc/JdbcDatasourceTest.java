@@ -284,6 +284,46 @@ public class JdbcDatasourceTest extends AbstractMagmaTest {
   @TestSchema(schemaLocation = "org/obiba/magma/datasource/jdbc", beforeSchema = "schema-notables.sql",
       afterSchema = "schema-notables.sql")
   @Test
+  public void test_getVariablesUsingMetadataTables() {
+    JdbcDatasourceSettings settings = JdbcDatasourceSettings.newSettings("Participant").useMetadataTables().multipleDatasources().build();
+    JdbcDatasource jdbcDatasource = new JdbcDatasource("my-datasource-nodb", dataSource, settings);
+    jdbcDatasource.initialise();
+    try (ValueTableWriter tableWriter = jdbcDatasource.createWriter("MY_TABLE", "Participant");
+         VariableWriter variableWriter = tableWriter.writeVariables()) {
+      variableWriter.writeVariable(Variable.Builder.newVariable("V2", IntegerType.get(), "Participant")
+          .addAttribute("label", "Var 2")
+          .addCategory(Category.Builder.newCategory("1").addAttribute("label", "One").build())
+          .addCategory(Category.Builder.newCategory("9").missing(true).build()).build());
+      variableWriter.writeVariable(Variable.Builder.newVariable("V1", TextType.get(), "Participant").build());
+    }
+    jdbcDatasource.dispose();
+
+    jdbcDatasource = new JdbcDatasource("my-datasource-nodb", dataSource, settings);
+    jdbcDatasource.initialise();
+    ValueTable table = jdbcDatasource.getValueTable("MY_TABLE");
+    List<Variable> variables = Lists.newArrayList(table.getVariables());
+    assertThat(variables.stream().map(Variable::getName).collect(Collectors.toList())).containsOnly("V2", "V1");
+    Variable v2 = variables.stream().filter(v -> v.getName().equals("V2")).findFirst().get();
+    assertThat(v2.getValueType()).isEqualTo(IntegerType.get());
+    assertThat(v2.getAttributeStringValue("label")).isEqualTo("Var 2");
+    assertThat(v2.getCategories()).hasSize(2);
+    assertThat(v2.getCategory("1").getAttributeStringValue("label")).isEqualTo("One");
+    assertThat(v2.getCategory("9").isMissing()).isTrue();
+
+    // a variable just written is visible
+    try (ValueTableWriter tableWriter = jdbcDatasource.createWriter("MY_TABLE", "Participant");
+         VariableWriter variableWriter = tableWriter.writeVariables()) {
+      variableWriter.writeVariable(Variable.Builder.newVariable("V1", TextType.get(), "Participant")
+          .addAttribute("label", "Var 1").build());
+      assertThat(Lists.newArrayList(table.getVariables()).stream().filter(v -> v.getName().equals("V1")).findFirst().get()
+          .getAttributeStringValue("label")).isEqualTo("Var 1");
+    }
+    jdbcDatasource.dispose();
+  }
+
+  @TestSchema(schemaLocation = "org/obiba/magma/datasource/jdbc", beforeSchema = "schema-notables.sql",
+      afterSchema = "schema-notables.sql")
+  @Test
   public void test_Timestamped() {
     JdbcDatasource jdbcDatasource = new JdbcDatasource("my-datasource-nodb", dataSource, getDataSourceSettings());
     jdbcDatasource.initialise();

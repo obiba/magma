@@ -118,6 +118,18 @@ public class MongoDBValueTable extends AbstractValueTable {
   }
 
   @Override
+  protected Map<String, Variable> loadVariables() {
+    Map<String, Variable> variables = Maps.newHashMap();
+    try (MongoCursor<Document> cursor = getVariablesCollection().find().cursor()) {
+      cursor.forEachRemaining(doc -> {
+        MongoDBVariable variable = VariableConverter.unmarshall(doc);
+        variables.put(variable.getName(), variable);
+      });
+    }
+    return variables;
+  }
+
+  @Override
   protected MongoDBVariable getCachedVariable(String variableName) {
     return (MongoDBVariable) super.getCachedVariable(variableName);
   }
