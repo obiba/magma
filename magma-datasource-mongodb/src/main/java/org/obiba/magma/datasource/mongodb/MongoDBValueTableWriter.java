@@ -288,9 +288,6 @@ class MongoDBValueTableWriter implements ValueTableWriter {
       Document existingDbObject = table.findVariable(variable.getName());
       if (existingDbObject == null) {
         table.addVariableValueSource(new MongoDBVariableValueSource(table, variable.getName()));
-      } else {
-        // reset the cached variable object
-        ((MongoDBVariableValueSource) table.getVariableValueSource(variable.getName())).invalidate();
       }
       // insert or update
       Document varObject = VariableConverter.marshall(variable);
@@ -317,6 +314,8 @@ class MongoDBValueTableWriter implements ValueTableWriter {
         if (existingDbObject != null) {
           UpdateResult result = table.getVariablesCollection().replaceOne(Filters.eq("_id", varObject.get("_id")), varObject);
           log.debug("Variable update result: {}", result);
+          // after the write, so a concurrent read cannot cache the old version
+          table.invalidateVariable(variable.getName());
         }
         else {
           InsertOneResult result = table.getVariablesCollection().insertOne(varObject);
